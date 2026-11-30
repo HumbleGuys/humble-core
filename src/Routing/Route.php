@@ -7,6 +7,9 @@ use UnexpectedValueException;
 
 class Route
 {
+    /** Registered from an API route file, under /api. */
+    public bool $api = false;
+
     public function __construct(
         public $verb,
         public $path,
@@ -21,6 +24,11 @@ class Route
         }
 
         return $this->isMatchingRoute();
+    }
+
+    public function isApi(): bool
+    {
+        return $this->api;
     }
 
     public function isMatchingPath(): bool

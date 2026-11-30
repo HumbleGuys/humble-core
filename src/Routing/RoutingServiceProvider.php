@@ -38,19 +38,7 @@ class RoutingServiceProvider extends ServiceProvider
                     $router->initWp($template)
                 );
             } catch (\Throwable $e) {
-                if (app()->isLocal()) {
-                    throw $e;
-                }
-
-                logger()->error($e->getMessage());
-
-                if (! empty($router->serverErrorHandler)) {
-                    call_user_func($router->serverErrorHandler, $e);
-                }
-
-                response('500 error', 500, [
-                    'Cache-Control' => 'no-cache',
-                ])->send();
+                $router->serverErrorResponse($e)->send();
 
                 exit();
             }
