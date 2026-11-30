@@ -3,7 +3,10 @@
 namespace HumbleCore\Routing;
 
 use HumbleCore\Support\Facades\Action;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Collection;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 class Router
 {
@@ -45,6 +48,7 @@ class Router
     public function addRoute($verb, $path, $handler, $name = null)
     {
         $route = new Route($verb, $path, $handler, $name);
+        $route->api = $verb !== 'WP' && $this->pathPrefix === '/api';
 
         $this->routes[] = $route;
 
@@ -92,8 +96,7 @@ class Router
             $arguments = $route->parameters();
 
             Action::add('wp_loaded', function () use ($route, $arguments) {
-                $result = $route->resolve($arguments);
-                app(ApiRouteResultHandler::class)->toResponse($result)->send();
+                $this->respond($route, $arguments)->send();
                 exit();
             });
 
@@ -110,6 +113,56 @@ class Router
 
             return;
         }
+    }
+
+    /**
+     * The response of a GET, POST, PUT or DELETE route, or the server-error
+     * response if the route fails unexpectedly.
+     *
+     * @param  list<string>  $arguments
+     */
+    public function respond(Route $route, array $arguments): Response
+    {
+        $this->currentRoute = $route;
+
+        try {
+            return app(ApiRouteResultHandler::class)->toResponse($route->resolve($arguments));
+        } catch (Throwable $e) {
+            return $this->serverErrorResponse($e);
+        }
+    }
+
+    /**
+     * Logs an unexpected error and passes it to the server-error handler, which
+     * can tell the failed route from getCurrentRoute(). The handler's response
+     * is used when it returns one; otherwise API routes answer with a generic
+     * JSON error and other routes with a plain one. Local environments rethrow
+     * the error.
+     */
+    public function serverErrorResponse(Throwable $e): Response
+    {
+        if (app()->isLocal()) {
+            throw $e;
+        }
+
+        logger()->error($e->getMessage());
+
+        if (! empty($this->serverErrorHandler)) {
+            $response = call_user_func($this->serverErrorHandler, $e);
+
+            if ($response instanceof Response) {
+                return $response;
+            }
+        }
+
+        if ($this->currentRoute?->isApi()) {
+            return new JsonResponse(['message' => 'server_error'], 500, [
+                'Cache-Control' => 'no-cache',
+                'Access-Control-Allow-Origin' => '*',
+            ]);
+        }
+
+        return response('500 error', 500, ['Cache-Control' => 'no-cache']);
     }
 
     /** @param Collection<int, Route> $matchingRoutes */
