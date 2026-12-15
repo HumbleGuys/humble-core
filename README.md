@@ -1,5 +1,36 @@
 humble-core
 
+## Route middleware
+
+Register middleware on a route or wrap several routes in a group.
+
+```php
+Route::group(MeasureRequest::class, function (): void {
+    Route::wp('page', PageController::class);
+    Route::post('settings', UpdateSettings::class)->middleware(SameOriginOnly::class);
+});
+```
+
+Illuminate resolves middleware classes from the container. Instances and closures
+also work. The first middleware runs outermost. Its `handle(Request $request,
+Closure $next): Response` method receives an Illuminate request and can return
+early or call `$next($request)` to get a Symfony response. Views are rendered
+inside the pipeline. Exceptions reach the server error handler after unwinding.
+
+GET routes also handle HEAD. WordPress renders HEAD through `template_include`
+so middleware sees the same status and headers. Symfony removes the body before
+sending the response.
+
+## Upgrading from 0.2.3
+
+- `Router::initWp()` and `WordPressRouteResultHandler::toResponse()` return
+  responses. The latter replaces `WordPressRouteResultHandler::send()`.
+- New responses use Symfony's default `no-cache, private`. Opt in to public
+  caching in the application.
+- For API routes that accept cross-origin requests, explicitly chain
+  `->allowCrossOrigin()` to enable wildcard CORS and OPTIONS preflight.
+  An explicit response origin is preserved.
+
 ## WordPress 404 routes
 
 Register a custom not-found page using `Route::wp('404', $handler)`. When no

@@ -36,6 +36,7 @@
         "illuminate/filesystem": "^10.43",
         "illuminate/http": "^10.43",
         "illuminate/log": "^10.43",
+        "illuminate/pipeline": "^10.43",
         "illuminate/support": "^10.43",
         "illuminate/translation": "^10.43",
         "illuminate/validation": "^10.43",

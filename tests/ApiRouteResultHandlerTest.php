@@ -19,7 +19,7 @@ it('creates the default API response for controller results', function (): void 
 
     expect($response->getContent())->toBe('Rendered API view')
         ->and($response->getStatusCode())->toBe(200)
-        ->and($response->headers->get('Access-Control-Allow-Origin'))->toBe('*');
+        ->and($response->headers->has('Access-Control-Allow-Origin'))->toBeFalse();
 });
 
 it('converts arrays to JSON with the default headers', function (): void {
@@ -27,8 +27,8 @@ it('converts arrays to JSON with the default headers', function (): void {
 
     expect($response->getContent())->toBe('{"success":true}')
         ->and($response->headers->get('Content-Type'))->toStartWith('application/json')
-        ->and($response->headers->get('Cache-Control'))->toBe('public')
-        ->and($response->headers->get('Access-Control-Allow-Origin'))->toBe('*');
+        ->and($response->headers->get('Cache-Control'))->toBe('no-cache, private')
+        ->and($response->headers->has('Access-Control-Allow-Origin'))->toBeFalse();
 });
 
 it('preserves an existing API response', function (): void {
@@ -39,7 +39,7 @@ it('preserves an existing API response', function (): void {
     expect($result)->toBe($response)
         ->and($result->getStatusCode())->toBe(201)
         ->and($result->headers->get('X-Test'))->toBe('preserved')
-        ->and($result->headers->get('Access-Control-Allow-Origin'))->toBe('*');
+        ->and($result->headers->has('Access-Control-Allow-Origin'))->toBeFalse();
 });
 
 it('does not overwrite explicit API response policies', function (): void {
@@ -64,7 +64,7 @@ it('preserves an explicit empty API response', function (): void {
     expect($result)->toBe($response)
         ->and($result->getStatusCode())->toBe(204)
         ->and($result->getContent())->toBeEmpty()
-        ->and($result->headers->get('Access-Control-Allow-Origin'))->toBe('*');
+        ->and($result->headers->has('Access-Control-Allow-Origin'))->toBeFalse();
 });
 
 it('rejects a null API route result', function (): void {

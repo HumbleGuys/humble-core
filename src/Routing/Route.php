@@ -3,6 +3,7 @@
 namespace HumbleCore\Routing;
 
 use Illuminate\Support\Str;
+use LogicException;
 use UnexpectedValueException;
 
 class Route
@@ -10,12 +11,46 @@ class Route
     /** Registered from an API route file, under /api. */
     public bool $api = false;
 
+    private bool $crossOrigin = false;
+
+    /** @var list<string|object> */
+    private array $middleware = [];
+
     public function __construct(
         public $verb,
         public $path,
         public $handler,
         public $name = null
     ) {}
+
+    public function middleware(string|object ...$middleware): static
+    {
+        array_push($this->middleware, ...$middleware);
+
+        return $this;
+    }
+
+    /** @return list<string|object> */
+    public function middlewareList(): array
+    {
+        return $this->middleware;
+    }
+
+    public function allowCrossOrigin(): static
+    {
+        if (! $this->isApi()) {
+            throw new LogicException("Only API routes may allow cross-origin requests: [{$this->path}].");
+        }
+
+        $this->crossOrigin = true;
+
+        return $this;
+    }
+
+    public function allowsCrossOrigin(): bool
+    {
+        return $this->api && $this->crossOrigin;
+    }
 
     public function isMatching()
     {
@@ -47,7 +82,9 @@ class Route
 
     public function isMatchingMethod(): bool
     {
-        return request()->server('REQUEST_METHOD') === $this->verb;
+        $method = request()->getRealMethod();
+
+        return $method === $this->verb || ($method === 'HEAD' && $this->verb === 'GET');
     }
 
     public function isMatchingRoute(): bool

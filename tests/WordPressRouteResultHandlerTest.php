@@ -10,11 +10,10 @@ use Illuminate\Http\Response;
 it('renders supported WordPress route results', function (mixed $result, string $expected): void {
     $handler = new WordPressRouteResultHandler;
 
-    ob_start();
-    $handler->send($result);
-    $output = ob_get_clean();
+    $response = $handler->toResponse($result);
 
-    expect($output)->toBe($expected);
+    expect($response->getContent())->toBe($expected)
+        ->and($response->headers->get('Cache-Control'))->toBe('no-cache, private');
 })->with([
     'string' => ['Plain route result', 'Plain route result'],
     'renderable' => [new class implements Renderable
@@ -37,11 +36,7 @@ it('preserves an existing response', function (): void {
     $handler = new WordPressRouteResultHandler;
     $response = new Response('Response body', 202, ['X-Test' => 'preserved']);
 
-    ob_start();
-    $handler->send($response);
-    $output = ob_get_clean();
-
-    expect($output)->toBe('Response body')
+    expect($handler->toResponse($response))->toBe($response)
         ->and($response->getStatusCode())->toBe(202)
         ->and($response->headers->get('X-Test'))->toBe('preserved');
 });
@@ -65,16 +60,14 @@ it('renders a lazy view when the handler consumes it', function (): void {
 
     expect(is_file($sideEffectPath))->toBeFalse();
 
-    ob_start();
-    (new WordPressRouteResultHandler)->send($view);
-    $output = ob_get_clean();
+    $response = (new WordPressRouteResultHandler)->toResponse($view);
 
-    expect($output)->toBe("Rendered lazily\n")
+    expect($response->getContent())->toBe("Rendered lazily\n")
         ->and(file_get_contents($sideEffectPath))->toBe('rendered');
 });
 
 it('rejects unsupported WordPress route results', function (mixed $result): void {
-    (new WordPressRouteResultHandler)->send($result);
+    (new WordPressRouteResultHandler)->toResponse($result);
 })->with([
     'array' => [['unsupported']],
     'null' => [null],
@@ -89,5 +82,12 @@ it('propagates render exceptions', function (): void {
         }
     };
 
-    (new WordPressRouteResultHandler)->send($result);
+    (new WordPressRouteResultHandler)->toResponse($result);
 })->throws(RuntimeException::class, 'render failed');
+
+it('uses the supplied status for plain results and defaults to OK', function (): void {
+    $handler = new WordPressRouteResultHandler;
+
+    expect($handler->toResponse('Missing', 404)->getStatusCode())->toBe(404)
+        ->and($handler->toResponse('Page')->getStatusCode())->toBe(200);
+});
