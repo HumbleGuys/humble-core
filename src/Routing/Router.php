@@ -2,8 +2,10 @@
 
 namespace HumbleCore\Routing;
 
+use Closure;
 use HumbleCore\Support\Facades\Action;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Pipeline\Pipeline;
 use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -11,6 +13,9 @@ use Throwable;
 class Router
 {
     protected array $routes = [];
+
+    /** @var list<string|object> */
+    private array $groupMiddleware = [];
 
     protected string $pathPrefix = '';
 
@@ -45,9 +50,21 @@ class Router
         return $this->addRoute('WP', $path, $handler);
     }
 
+    public function group(string|object $middleware, Closure $routes): void
+    {
+        $this->groupMiddleware[] = $middleware;
+
+        try {
+            $routes();
+        } finally {
+            array_pop($this->groupMiddleware);
+        }
+    }
+
     public function addRoute($verb, $path, $handler, $name = null)
     {
         $route = new Route($verb, $path, $handler, $name);
+        $route->middleware(...$this->groupMiddleware);
         $route->api = $verb !== 'WP' && $this->pathPrefix === '/api';
 
         $this->routes[] = $route;
@@ -96,22 +113,22 @@ class Router
             $arguments = $route->parameters();
 
             Action::add('wp_loaded', function () use ($route, $arguments) {
-                $this->respond($route, $arguments)->send();
+                $this->respond($route, $arguments)->prepare(request())->send();
                 exit();
             });
 
             return;
         }
 
-        $matchingRoutes = $routes->filter(fn (Route $r) => $r->isMatchingPath());
+        if (request()->getRealMethod() === 'OPTIONS') {
+            // The first match for each verb wins, just as on the actual request.
+            $matchingRoutes = $routes->filter(fn (Route $r) => $r->isMatchingPath())
+                ->unique('verb')
+                ->filter(fn (Route $r) => $r->allowsCrossOrigin());
 
-        if (
-            request()->server('REQUEST_METHOD') === 'OPTIONS' &&
-            $matchingRoutes->isNotEmpty()
-        ) {
-            $this->sendCorsPreflightResponse($matchingRoutes);
-
-            return;
+            if ($matchingRoutes->isNotEmpty()) {
+                $this->sendCorsPreflightResponse($matchingRoutes);
+            }
         }
     }
 
@@ -126,10 +143,25 @@ class Router
         $this->currentRoute = $route;
 
         try {
-            return app(ApiRouteResultHandler::class)->toResponse($route->resolve($arguments));
+            $response = $this->dispatch($route, fn () => app(ApiRouteResultHandler::class)
+                ->toResponse($route->resolve($arguments)));
         } catch (Throwable $e) {
-            return $this->serverErrorResponse($e);
+            $response = $this->serverErrorResponse($e);
         }
+
+        if ($route->allowsCrossOrigin() && ! $response->headers->has('Access-Control-Allow-Origin')) {
+            $response->headers->set('Access-Control-Allow-Origin', '*');
+        }
+
+        return $response;
+    }
+
+    private function dispatch(Route $route, Closure $destination): Response
+    {
+        return (new Pipeline(app()))
+            ->send(request())
+            ->through($route->middleware)
+            ->then($destination);
     }
 
     /**
@@ -158,7 +190,6 @@ class Router
         if ($this->currentRoute?->isApi()) {
             return new JsonResponse(['message' => 'server_error'], 500, [
                 'Cache-Control' => 'no-cache',
-                'Access-Control-Allow-Origin' => '*',
             ]);
         }
 
@@ -170,8 +201,8 @@ class Router
     {
         $allowedMethods = $matchingRoutes
             ->pluck('verb')
+            ->when($matchingRoutes->contains('verb', 'GET'), fn ($methods) => $methods->push('HEAD'))
             ->push('OPTIONS')
-            ->unique()
             ->join(', ');
 
         $requestedHeaders = trim(request()->server('HTTP_ACCESS_CONTROL_REQUEST_HEADERS') ?? '') ?: 'Content-Type';
@@ -186,7 +217,7 @@ class Router
         exit();
     }
 
-    public function initWp($template): mixed
+    public function initWp($template): Response
     {
         $routes = collect($this->routes)->filter(fn (Route $route) => $route->verb === 'WP');
         $route = $routes->first(fn (Route $route) => $route->isMatching());
@@ -204,7 +235,8 @@ class Router
         $this->currentRoute = $route;
 
         if ($route) {
-            return $route->resolveWpRoute();
+            return $this->dispatch($route, fn () => app(WordPressRouteResultHandler::class)
+                ->toResponse($route->resolveWpRoute(), $route->path === '404' ? 404 : null));
         }
 
         return response('Not Found', 404, ['Cache-Control' => 'no-cache']);

@@ -44,7 +44,7 @@ it('answers an unexpected page route error with the response of the server-error
 
 it('answers an unexpected API route error with a generic JSON 500 when the handler returns nothing', function (string $verb): void {
     $exception = new RuntimeException('Secret details');
-    $route = routeServerErrorRoute(fn (): never => throw $exception, api: true, verb: $verb);
+    $route = routeServerErrorRoute(fn (): never => throw $exception, api: true, verb: $verb)->allowCrossOrigin();
     $router = new Router;
     $calls = [];
     $router->setServerErrorHandler(function (Throwable $e) use ($router, &$calls): void {

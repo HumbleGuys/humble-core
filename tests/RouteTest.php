@@ -77,3 +77,11 @@ final class InvokableRouteTestController
         return "invokable:{$id}";
     }
 }
+
+it('matches a HEAD request only to the corresponding GET route', function (): void {
+    $this->bootApplication();
+    $this->app->instance('request', Request::create('/items', 'HEAD'));
+
+    expect((new Route('GET', '/items', fn () => ''))->isMatching())->toBeTrue()
+        ->and((new Route('POST', '/items', fn () => ''))->isMatching())->toBeFalse();
+});

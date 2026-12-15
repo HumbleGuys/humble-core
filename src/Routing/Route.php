@@ -10,12 +10,36 @@ class Route
     /** Registered from an API route file, under /api. */
     public bool $api = false;
 
+    private bool $crossOrigin = false;
+
+    /** @var list<string|object> */
+    public array $middleware = [];
+
     public function __construct(
         public $verb,
         public $path,
         public $handler,
         public $name = null
     ) {}
+
+    public function middleware(string|object ...$middleware): static
+    {
+        array_push($this->middleware, ...$middleware);
+
+        return $this;
+    }
+
+    public function allowCrossOrigin(): static
+    {
+        $this->crossOrigin = true;
+
+        return $this;
+    }
+
+    public function allowsCrossOrigin(): bool
+    {
+        return $this->api && $this->crossOrigin;
+    }
 
     public function isMatching()
     {
@@ -47,7 +71,9 @@ class Route
 
     public function isMatchingMethod(): bool
     {
-        return request()->server('REQUEST_METHOD') === $this->verb;
+        $method = request()->getRealMethod();
+
+        return $method === $this->verb || ($method === 'HEAD' && $this->verb === 'GET');
     }
 
     public function isMatchingRoute(): bool
