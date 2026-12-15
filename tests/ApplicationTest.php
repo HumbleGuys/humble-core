@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use HumbleCore\App\Application;
+use HumbleCore\Routing\Router;
+use HumbleCore\Support\Facades\Route;
 
 it('boots configured providers through the application lifecycle', function (): void {
     $app = $this->bootApplication();
@@ -24,4 +26,38 @@ it('uses production-safe defaults when environment variables are missing', funct
     } finally {
         unset($_ENV['APP_RUNNING_IN_CONSOLE']);
     }
+});
+
+it('clears cached facade instances when a new application is constructed', function (): void {
+    $firstApp = $this->bootApplication();
+    $firstApp->singleton('router', fn (): Router => new Router);
+    Route::get('first', fn (): string => 'first');
+
+    expect(Route::getFacadeRoot())->toBe($firstApp->make('router'));
+
+    $secondApp = $this->bootApplication();
+    $secondApp->singleton('router', fn (): Router => new Router);
+
+    /** @var Router $secondRouter */
+    $secondRouter = $secondApp->make('router');
+
+    $routeFile = tempnam(sys_get_temp_dir(), 'humble-core-api-routes-');
+    file_put_contents($routeFile, <<<'PHP'
+<?php
+
+use HumbleCore\Support\Facades\Route;
+
+Route::post('example/submit', fn (): array => ['ok' => true])->allowCrossOrigin();
+PHP);
+
+    try {
+        $secondRouter->loadApiRoutesFrom($routeFile);
+    } finally {
+        @unlink($routeFile);
+    }
+
+    expect(Route::getFacadeRoot())->toBe($secondRouter)
+        ->and($secondRouter->getRoutes())->toHaveCount(1)
+        ->and($secondRouter->getRoutes()[0]->path)->toBe('/api/example/submit')
+        ->and($secondRouter->getRoutes()[0]->allowsCrossOrigin())->toBeTrue();
 });
