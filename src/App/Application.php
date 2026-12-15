@@ -69,6 +69,7 @@ class Application extends Container
             $this->setBasePath($basePath);
         }
 
+        Facade::clearResolvedInstances();
         Facade::setFacadeApplication($this);
 
         $this->registerBaseBindings();
