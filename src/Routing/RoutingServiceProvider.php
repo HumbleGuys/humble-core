@@ -20,7 +20,7 @@ class RoutingServiceProvider extends ServiceProvider
 
         // Run HEAD through the same template and middleware as GET. Leave
         // endpoints handled directly by the WordPress template loader alone.
-        Filter::add('exit_on_http_head', static fn (bool $exit): bool => $exit
+        Filter::add('exit_on_http_head', static fn ($exit): bool => (bool) $exit
             && (is_robots() || is_favicon() || is_feed() || is_trackback()));
 
         Filter::add('template_include', function ($template) use ($router) {

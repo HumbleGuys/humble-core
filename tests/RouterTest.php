@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use HumbleCore\Routing\Route;
 use HumbleCore\Routing\Router;
+use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Tests\Support\WordPressRoutingFunctions;
 
@@ -57,6 +58,13 @@ it('resolves a matching route without triggering the fallback', function (): voi
         ->and($GLOBALS['wp_query']->is_404)->toBeFalse()
         ->and(WordPressRoutingFunctions::$statusCodes)->toBeEmpty()
         ->and(WordPressRoutingFunctions::$noCacheHeadersSent)->toBeFalse();
+});
+
+it('uses the WordPress query status even if another template matched', function (): void {
+    $GLOBALS['wp_query']->set_404();
+    $route = routerTestRoute('page', fn () => 'Missing', matches: true);
+
+    expect((new TestWordPressRouter([$route]))->initWp('')->getStatusCode())->toBe(404);
 });
 
 it('returns a generic 404 when no WordPress 404 route is registered', function (): void {
@@ -156,6 +164,47 @@ it('only adds wildcard CORS to API routes that opt in', function (): void {
 
     $route->handler = fn () => response('OK', 200, ['Access-Control-Allow-Origin' => 'https://contest.example']);
     expect($router->respond($route, [])->headers->get('Access-Control-Allow-Origin'))->toBe('https://contest.example');
+});
+
+it('rejects wildcard CORS on non-API routes', function (string $verb): void {
+    (new Route($verb, 'page', fn () => 'Page'))->allowCrossOrigin();
+})->with(['GET', 'WP'])->throws(LogicException::class, 'Only API routes');
+
+it('checks CORS on the first matching route for each verb', function (): void {
+    $router = new Router;
+    $router->get('api/contests/export', fn () => 'Export')->api = true;
+    $get = $router->get('api/contests/{slug}', fn () => 'Contest');
+    $get->api = true;
+    $get->allowCrossOrigin();
+
+    $this->app->instance('request', Request::create('/api/contests/export', 'OPTIONS'));
+    expect($router->preflightResponse())->toBeNull();
+
+    $post = $router->post('api/contests/{slug}', fn () => 'Submit');
+    $post->api = true;
+    $post->allowCrossOrigin();
+
+    expect($router->preflightResponse()->headers->get('Access-Control-Allow-Methods'))->toBe('POST, OPTIONS');
+});
+
+it('includes HEAD in a GET preflight and answers only OPTIONS', function (): void {
+    $router = new Router;
+    $route = $router->get('api/items', fn () => 'Items');
+    $route->api = true;
+    $route->allowCrossOrigin();
+
+    $this->app->instance('request', Request::create('/api/items', 'GET'));
+    expect($router->preflightResponse())->toBeNull();
+
+    $this->app->instance('request', Request::create('/api/items', 'OPTIONS', server: [
+        'HTTP_ACCESS_CONTROL_REQUEST_HEADERS' => 'X-Example',
+    ]));
+    $response = $router->preflightResponse();
+
+    expect($response->getStatusCode())->toBe(204)
+        ->and($response->headers->get('Access-Control-Allow-Origin'))->toBe('*')
+        ->and($response->headers->get('Access-Control-Allow-Methods'))->toBe('GET, HEAD, OPTIONS')
+        ->and($response->headers->get('Access-Control-Allow-Headers'))->toBe('X-Example');
 });
 
 function routerTestRoute(string $path, mixed $handler, bool $matches = false): Route

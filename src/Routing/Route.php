@@ -3,6 +3,7 @@
 namespace HumbleCore\Routing;
 
 use Illuminate\Support\Str;
+use LogicException;
 use UnexpectedValueException;
 
 class Route
@@ -13,7 +14,7 @@ class Route
     private bool $crossOrigin = false;
 
     /** @var list<string|object> */
-    public array $middleware = [];
+    private array $middleware = [];
 
     public function __construct(
         public $verb,
@@ -29,8 +30,18 @@ class Route
         return $this;
     }
 
+    /** @return list<string|object> */
+    public function middlewareList(): array
+    {
+        return $this->middleware;
+    }
+
     public function allowCrossOrigin(): static
     {
+        if (! $this->isApi()) {
+            throw new LogicException("Only API routes may allow cross-origin requests: [{$this->path}].");
+        }
+
         $this->crossOrigin = true;
 
         return $this;

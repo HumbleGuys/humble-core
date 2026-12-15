@@ -85,21 +85,9 @@ it('propagates render exceptions', function (): void {
     (new WordPressRouteResultHandler)->toResponse($result);
 })->throws(RuntimeException::class, 'render failed');
 
-it('preserves the status a WordPress hook sets while the page renders', function (): void {
-    $previous = http_response_code() ?: 200;
-    $view = new class implements Renderable
-    {
-        public function render(): string
-        {
-            http_response_code(403);
+it('uses the supplied status for plain results and defaults to OK', function (): void {
+    $handler = new WordPressRouteResultHandler;
 
-            return 'Forbidden';
-        }
-    };
-
-    try {
-        expect((new WordPressRouteResultHandler)->toResponse($view)->getStatusCode())->toBe(403);
-    } finally {
-        http_response_code($previous);
-    }
+    expect($handler->toResponse('Missing', 404)->getStatusCode())->toBe(404)
+        ->and($handler->toResponse('Page')->getStatusCode())->toBe(200);
 });

@@ -21,6 +21,11 @@ namespace Tests\Support {
 namespace HumbleCore\Routing {
     use Tests\Support\WordPressRoutingFunctions;
 
+    function is_404(): bool
+    {
+        return $GLOBALS['wp_query']->is_404;
+    }
+
     function status_header(int $code): void
     {
         WordPressRoutingFunctions::$statusCodes[] = $code;

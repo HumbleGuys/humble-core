@@ -9,17 +9,14 @@ use UnexpectedValueException;
 
 class WordPressRouteResultHandler
 {
-    public function toResponse(mixed $result, ?int $status = null): Response
+    public function toResponse(mixed $result, int $status = 200): Response
     {
         if ($result instanceof Response) {
             return $result;
         }
 
         if ($result instanceof Renderable || is_string($result) || $result instanceof Stringable) {
-            $response = response($result);
-
-            // A WordPress hook can set the HTTP status during view rendering.
-            return $response->setStatusCode($status ?? (http_response_code() ?: 200));
+            return response($result, $status);
         }
 
         throw new UnexpectedValueException('WordPress routes must return a response, renderable, or string.');

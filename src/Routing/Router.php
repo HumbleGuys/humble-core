@@ -6,7 +6,6 @@ use Closure;
 use HumbleCore\Support\Facades\Action;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Pipeline\Pipeline;
-use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -120,15 +119,11 @@ class Router
             return;
         }
 
-        if (request()->getRealMethod() === 'OPTIONS') {
-            // The first match for each verb wins, just as on the actual request.
-            $matchingRoutes = $routes->filter(fn (Route $r) => $r->isMatchingPath())
-                ->unique('verb')
-                ->filter(fn (Route $r) => $r->allowsCrossOrigin());
+        $preflight = $this->preflightResponse();
 
-            if ($matchingRoutes->isNotEmpty()) {
-                $this->sendCorsPreflightResponse($matchingRoutes);
-            }
+        if ($preflight !== null) {
+            $preflight->send();
+            exit();
         }
     }
 
@@ -160,7 +155,7 @@ class Router
     {
         return (new Pipeline(app()))
             ->send(request())
-            ->through($route->middleware)
+            ->through($route->middlewareList())
             ->then($destination);
     }
 
@@ -196,9 +191,22 @@ class Router
         return response('500 error', 500, ['Cache-Control' => 'no-cache']);
     }
 
-    /** @param Collection<int, Route> $matchingRoutes */
-    private function sendCorsPreflightResponse(Collection $matchingRoutes): void
+    public function preflightResponse(): ?Response
     {
+        if (request()->getRealMethod() !== 'OPTIONS') {
+            return null;
+        }
+
+        // Match before checking CORS so a private route shadows a later wildcard.
+        $matchingRoutes = collect($this->routes)
+            ->filter(fn (Route $route) => $route->verb !== 'WP' && $route->isMatchingPath())
+            ->unique('verb')
+            ->filter(fn (Route $route) => $route->allowsCrossOrigin());
+
+        if ($matchingRoutes->isEmpty()) {
+            return null;
+        }
+
         $allowedMethods = $matchingRoutes
             ->pluck('verb')
             ->when($matchingRoutes->contains('verb', 'GET'), fn ($methods) => $methods->push('HEAD'))
@@ -207,14 +215,12 @@ class Router
 
         $requestedHeaders = trim(request()->server('HTTP_ACCESS_CONTROL_REQUEST_HEADERS') ?? '') ?: 'Content-Type';
 
-        response(status: 204, headers: [
+        return response(status: 204, headers: [
             'Access-Control-Allow-Origin' => '*',
             'Access-Control-Allow-Methods' => $allowedMethods,
             'Access-Control-Allow-Headers' => $requestedHeaders,
             'Access-Control-Max-Age' => '86400',
-        ])->send();
-
-        exit();
+        ]);
     }
 
     public function initWp($template): Response
@@ -236,7 +242,7 @@ class Router
 
         if ($route) {
             return $this->dispatch($route, fn () => app(WordPressRouteResultHandler::class)
-                ->toResponse($route->resolveWpRoute(), $route->path === '404' ? 404 : null));
+                ->toResponse($route->resolveWpRoute(), is_404() ? 404 : 200));
         }
 
         return response('Not Found', 404, ['Cache-Control' => 'no-cache']);
